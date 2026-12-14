@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -180,7 +181,7 @@ def test_google_parses_standard_rates_by_modality_and_prompt_size(capsys: pytest
         'Google: skipped Argon, a rate starts on 2026-12-01, which a dated entry must record; update it by hand\n'
         'Google: skipped a row it cannot read for gemini-old-image-x; update it by hand. '
         "unreadable price '$0.039 per image{% sup %}*{% /sup %}'\n"
-        'Google: skipped Output only, it has no paid input price\n'
+        'Google: skipped Output only, it has no paid input price; update it by hand\n'
         'Google: skipped Veo, its prices are not per 1M tokens\n'
     )
 
@@ -322,3 +323,32 @@ def test_google_main_fetches_recorded_pricing_page(
     assert out[-1] == 'Google prices updated: 0 added, 20 updated'
     record = ProviderYaml(provider_path).provider.find_model('gemini-2.5-pro')
     assert record is not None and record.prices_checked == TODAY
+
+
+def test_google_reports_skipped_token_tables_for_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = tmp_path / 'review.txt'
+    monkeypatch.setenv('PRICE_UPDATE_NOTES', str(notes))
+    markdown = '\n'.join(
+        [
+            section(
+                'Extra column',
+                '[`gemini-extra-x`](https://x)',
+                '| Input price | Free | $1.00 | $2.00 |',
+                '| Feature | Free Tier | Paid Tier, per 1M tokens in USD | Other Tier |',
+            ),
+            section('Output only', '[`gemini-output-x`](https://x)', '| Output price | Free | $1.00 |'),
+            section(
+                'Veo',
+                '[`veo-test-x`](https://x)',
+                '| Video | Free | $1.00 | $2.00 |',
+                '| Feature | Free Tier | USD per second | Other Tier |',
+            ),
+            section('Even', '[`gemini-even-x`](https://x)', '| Input price | Free | $1.00 |'),
+        ]
+    )
+
+    assert [model.id for model in source_google.parse_pricing_markdown(markdown, today=TODAY)] == ['gemini-even-x']
+    assert notes.read_text() == (
+        'Google: skipped Extra column, its pricing table has 4 columns instead of 3; update it by hand\n'
+        'Google: skipped Output only, it has no paid input price; update it by hand\n'
+    )

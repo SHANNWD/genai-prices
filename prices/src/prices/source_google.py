@@ -81,6 +81,11 @@ def parse_pricing_markdown(
         with skipping_unreadable_row('Google', unreadable) as row:
             row.model_ids.update(model_ids)
             header, *rows = _markdoc_rows(table[1])
+            if len(header) != 3 and any('per 1M tokens' in cell for cell in header):
+                report_manual_update(
+                    f'Google: skipped {heading}, its pricing table has {len(header)} columns instead of 3; update it by hand'
+                )
+                continue
             if len(header) != 3 or 'per 1M tokens' not in header[2]:
                 print(f'Google: skipped {heading}, its prices are not per 1M tokens')
                 continue
@@ -92,7 +97,7 @@ def parse_pricing_markdown(
                     report_manual_update(f'Google: skipped {heading}, {e}; update it by hand')
                 continue
             if prices.input_mtok is None:
-                print(f'Google: skipped {heading}, it has no paid input price')
+                report_manual_update(f'Google: skipped {heading}, it has no paid input price; update it by hand')
                 continue
             models.extend(
                 ModelInfo(id=model_id, match=ClauseEquals(equals=model_id), prices=prices, prices_checked=today)
